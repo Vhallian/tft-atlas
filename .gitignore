@@ -5,3 +5,4 @@ dist
 .vercel
 *.tsbuildinfo
 .env*.local
+pocketbase/pb_data

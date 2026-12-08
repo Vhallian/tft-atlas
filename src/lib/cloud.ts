@@ -1,10 +1,13 @@
-import type { Session, User } from '@supabase/supabase-js'
+import { ClientResponseError, type RecordModel } from 'pocketbase'
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { Comp } from '../types'
+import { pb } from './pb'
 import { sanitize } from './store'
-import { supabase } from './supabase'
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+
+/** Usuario con sesión iniciada (registro de la colección `users` de PocketBase). */
+export type User = RecordModel
 
 interface Row {
   id: string
@@ -16,22 +19,24 @@ interface Row {
   playstyle: string
   is_public: boolean
   data: Partial<Comp>
-  created_at: string
-  updated_at: string
+  created: string
+  updated: string
   likes?: number
 }
 
-// '*' para seguir funcionando aunque la base de datos aún no tenga columnas nuevas
-const COLUMNS = '*'
 const SAVE_DELAY = 800
 export const PAGE_SIZE = 30
 export type CommunitySort = 'recent' | 'popular'
 
 export function displayName(user: User | null | undefined): string {
   if (!user) return ''
-  const m = user.user_metadata ?? {}
-  return String(m.display_name || m.full_name || m.name || m.user_name || user.email?.split('@')[0] || 'Jugador').slice(0, 60)
+  return String(user.name || String(user.email ?? '').split('@')[0] || 'Jugador').slice(0, 60)
 }
+
+/** PocketBase da las fechas como "2026-10-04 18:32:43.711Z" */
+const time = (s: string) => Date.parse(s.replace(' ', 'T'))
+const isNotFound = (e: unknown) => e instanceof ClientResponseError && e.status === 404
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function fromRow(r: Row, set: number): Comp {
   return sanitize(
@@ -39,8 +44,8 @@ export function fromRow(r: Row, set: number): Comp {
       ...r.data,
       id: r.id,
       name: r.name,
-      createdAt: Date.parse(r.created_at),
-      updatedAt: Date.parse(r.updated_at),
+      createdAt: time(r.created),
+      updatedAt: time(r.updated),
       cloud: { owner: r.owner, author: r.author, isPublic: r.is_public, likes: r.likes ?? 0 },
     },
     r.set ?? set,
@@ -51,7 +56,6 @@ function toRow(c: Comp, user: User) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { cloud, ...data } = c
   return {
-    id: c.id,
     owner: user.id,
     author: displayName(user),
     name: c.name.slice(0, 120),
@@ -65,29 +69,30 @@ function toRow(c: Comp, user: User) {
 
 /** Comps públicas de la comunidad, paginadas */
 export async function fetchPublic(set: number, search = '', sort: CommunitySort = 'recent', offset = 0): Promise<Comp[]> {
-  const db = supabase
+  const db = pb
   if (!db) return []
-  const s = search.trim().replace(/[%_,()]/g, ' ')
-  // cada llamada crea una consulta nueva (los builders de supabase se modifican al encadenar)
-  const query = (byLikes: boolean) => {
-    let q = db.from('comps').select(COLUMNS).eq('is_public', true).eq('set', set)
-    if (s) q = q.or(`name.ilike.%${s}%,author.ilike.%${s}%`)
-    if (byLikes) q = q.order('likes', { ascending: false })
-    return q.order('updated_at', { ascending: false }).range(offset, offset + PAGE_SIZE - 1)
-  }
-  let { data, error } = await query(sort === 'popular')
-  // base de datos sin la columna `likes` (schema.sql aún no actualizado): orden por fecha
-  if (error && sort === 'popular') ({ data, error } = await query(false))
-  if (error) throw error
-  return (data as Row[]).map((r) => fromRow(r, set))
+  // `~` ya busca «contiene»: se quitan los comodines de SQL que escriba el usuario
+  const s = search.trim().replace(/[%_]/g, ' ').trim()
+  const filter = s
+    ? db.filter('is_public = true && set = {:set} && (name ~ {:s} || author ~ {:s})', { set, s })
+    : db.filter('is_public = true && set = {:set}', { set })
+  const res = await db.collection('comps').getList<Row>(Math.floor(offset / PAGE_SIZE) + 1, PAGE_SIZE, {
+    filter,
+    sort: sort === 'popular' ? '-likes,-updated' : '-updated',
+    skipTotal: true,
+  })
+  return res.items.map((r) => fromRow(r, set))
 }
 
 /** Una comp concreta (pública o propia) */
 export async function fetchComp(id: string, set: number): Promise<Comp | null> {
-  if (!supabase || !/^[0-9a-f-]{36}$/i.test(id)) return null
-  const { data, error } = await supabase.from('comps').select(COLUMNS).eq('id', id).maybeSingle()
-  if (error) throw error
-  return data ? fromRow(data as Row, set) : null
+  if (!pb || !/^[0-9a-f-]{36}$/i.test(id)) return null
+  try {
+    return fromRow(await pb.collection('comps').getOne<Row>(id), set)
+  } catch (e) {
+    if (isNotFound(e)) return null
+    throw e
+  }
 }
 
 /**
@@ -95,9 +100,10 @@ export async function fetchComp(id: string, set: number): Promise<Comp | null> {
  * Los cambios se aplican al momento en pantalla y se guardan con un pequeño retardo.
  */
 export function useCloud(set: number, onError: (msg: string) => void) {
-  const enabled = !!supabase
-  const [session, setSession] = useState<Session | null>(null)
-  const [ready, setReady] = useState(!enabled)
+  const enabled = !!pb
+  // La sesión de PocketBase se guarda en el navegador: está disponible al momento.
+  const [user, setUser] = useState<User | null>(() => (pb?.authStore.isValid ? pb.authStore.record : null))
+  const ready = true
   const [comps, setComps] = useState<Comp[]>([])
   const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState<SaveStatus>('idle')
@@ -105,7 +111,8 @@ export function useCloud(set: number, onError: (msg: string) => void) {
   const compsRef = useRef<Comp[]>([])
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const inFlight = useRef(0)
-  const user = session?.user ?? null
+  // ids que ya existen en el servidor: se editan; el resto se crean
+  const stored = useRef(new Set<string>())
   const userRef = useRef<User | null>(null)
   userRef.current = user
   const errRef = useRef(onError)
@@ -116,49 +123,48 @@ export function useCloud(set: number, onError: (msg: string) => void) {
     setComps(next)
   }
 
-  // Sesión
+  // Sesión: sigue los cambios y renueva el token guardado (si la cuenta ya no existe, se cierra)
   useEffect(() => {
-    if (!supabase) return
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
-      setReady(true)
-    })
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => {
-      setSession(s)
-      // limpia ?code=… que deja el inicio de sesión con OAuth
-      if (s && location.search.includes('code=')) history.replaceState(null, '', location.pathname + location.hash)
-    })
-    return () => data.subscription.unsubscribe()
+    if (!pb) return
+    const unsubscribe = pb.authStore.onChange((_token, record) => setUser(pb!.authStore.isValid ? record : null))
+    if (pb.authStore.isValid) {
+      pb.collection('users')
+        .authRefresh()
+        .catch((e) => {
+          if (e instanceof ClientResponseError && [401, 403, 404].includes(e.status)) pb!.authStore.clear()
+        })
+    } else if (pb.authStore.token) pb.authStore.clear()
+    return unsubscribe
   }, [])
 
   // Cargar mis comps al iniciar sesión
   const uid = user?.id
   useEffect(() => {
-    if (!supabase || !uid) {
+    const db = pb
+    if (!db || !uid) {
       setAll([])
       setLiked(new Set())
       return
     }
     let cancelled = false
     setLoading(true)
-    supabase
-      .from('comps')
-      .select(COLUMNS)
-      .eq('owner', uid)
-      .order('updated_at', { ascending: false })
-      .then(({ data, error }) => {
-        if (cancelled) return
-        setLoading(false)
-        if (error) errRef.current('No se pudieron cargar tus composiciones: ' + error.message)
-        else setAll((data as Row[]).map((r) => fromRow(r, set)))
-      })
-    // mis «me gusta» (si la tabla aún no existe, se ignora)
+    db.collection('comps')
+      .getFullList<Row>({ filter: db.filter('owner = {:uid}', { uid }), sort: '-updated' })
+      .then(
+        (rows) => {
+          if (cancelled) return
+          stored.current = new Set(rows.map((r) => r.id))
+          setAll(rows.map((r) => fromRow(r, set)))
+        },
+        (e) => !cancelled && errRef.current('No se pudieron cargar tus composiciones: ' + errText(e)),
+      )
+      .finally(() => !cancelled && setLoading(false))
+    // mis «me gusta»
     setLiked(new Set())
-    supabase
-      .from('comp_likes')
-      .select('comp_id')
-      .eq('user_id', uid)
-      .then(({ data }) => !cancelled && data && setLiked(new Set(data.map((d) => d.comp_id as string))))
+    db.collection('comp_likes')
+      .getFullList<{ comp: string }>({ filter: db.filter('user = {:uid}', { uid }), fields: 'comp' })
+      .then((rows) => !cancelled && setLiked(new Set(rows.map((d) => d.comp))))
+      .catch(() => {})
     return () => {
       cancelled = true
     }
@@ -168,14 +174,31 @@ export function useCloud(set: number, onError: (msg: string) => void) {
     timers.current.delete(id)
     const c = compsRef.current.find((x) => x.id === id)
     const u = userRef.current
-    if (!supabase || !c || !u) return
+    if (!pb || !c || !u) return
     inFlight.current++
     setStatus('saving')
-    const { error } = await supabase.from('comps').upsert(toRow(c, u))
+    let error: unknown = null
+    const row = toRow(c, u)
+    try {
+      // PocketBase no tiene «upsert»: se crea la primera vez y después se edita
+      if (stored.current.has(id)) await pb.collection('comps').update(id, row)
+      else {
+        try {
+          await pb.collection('comps').create({ id, ...row })
+        } catch (e) {
+          // otro guardado de la misma comp llegó antes y ya la creó
+          if (!(e instanceof ClientResponseError && e.response?.data?.id)) throw e
+          await pb.collection('comps').update(id, row)
+        }
+        stored.current.add(id)
+      }
+    } catch (e) {
+      error = e
+    }
     inFlight.current--
     if (error) {
       setStatus('error')
-      errRef.current('Error al guardar: ' + error.message)
+      errRef.current('Error al guardar: ' + errText(error))
     } else if (inFlight.current === 0 && timers.current.size === 0) setStatus('saved')
   }, [])
 
@@ -240,21 +263,30 @@ export function useCloud(set: number, onError: (msg: string) => void) {
     timers.current.delete(id)
     const prev = compsRef.current
     setAll(prev.filter((c) => c.id !== id))
-    if (!supabase) return
-    const { error } = await supabase.from('comps').delete().eq('id', id)
-    if (error) {
+    if (!pb) return
+    try {
+      await pb.collection('comps').delete(id)
+      stored.current.delete(id)
+    } catch (e) {
+      // si nunca llegó a guardarse, no hay nada que borrar
+      if (isNotFound(e)) return
       setAll(prev)
-      errRef.current('No se pudo borrar: ' + error.message)
+      errRef.current('No se pudo borrar: ' + errText(e))
     }
   }, [])
 
   const renameAuthor = useCallback(async (name: string) => {
-    if (!supabase || !userRef.current) return
+    const u = userRef.current
+    if (!pb || !u) return
     const clean = name.trim().slice(0, 60)
-    const { data, error } = await supabase.auth.updateUser({ data: { display_name: clean } })
-    if (error) return errRef.current(error.message)
-    if (data.user) setSession((s) => (s ? { ...s, user: data.user } : s))
-    await supabase.from('comps').update({ author: clean }).eq('owner', userRef.current.id)
+    try {
+      // al editar la propia cuenta, el SDK actualiza también la sesión guardada
+      await pb.collection('users').update(u.id, { name: clean })
+    } catch (e) {
+      return errRef.current(errText(e))
+    }
+    const mine = compsRef.current.filter((c) => c.cloud && c.cloud.owner === u.id)
+    await Promise.allSettled(mine.map((c) => pb!.collection('comps').update(c.id, { author: clean })))
     setAll(compsRef.current.map((c) => (c.cloud ? { ...c, cloud: { ...c.cloud, author: clean } } : c)))
   }, [])
 
@@ -262,7 +294,9 @@ export function useCloud(set: number, onError: (msg: string) => void) {
   const likedRef = useRef(liked)
   likedRef.current = liked
   const toggleLike = useCallback(async (id: string): Promise<boolean | null> => {
-    if (!supabase || !userRef.current) return null
+    const db = pb
+    const u = userRef.current
+    if (!db || !u) return null
     const was = likedRef.current.has(id)
     const flip = (on: boolean) =>
       setLiked((prev) => {
@@ -272,10 +306,16 @@ export function useCloud(set: number, onError: (msg: string) => void) {
         return n
       })
     flip(!was)
-    const { error } = was
-      ? await supabase.from('comp_likes').delete().eq('comp_id', id).eq('user_id', userRef.current.id)
-      : await supabase.from('comp_likes').insert({ comp_id: id, user_id: userRef.current.id })
-    if (error) {
+    try {
+      if (was) {
+        const like = await db
+          .collection('comp_likes')
+          .getFirstListItem(db.filter('comp = {:id} && user = {:uid}', { id, uid: u.id }))
+        await db.collection('comp_likes').delete(like.id)
+      } else {
+        await db.collection('comp_likes').create({ comp: id, user: u.id })
+      }
+    } catch {
       flip(was)
       errRef.current('No se pudo guardar el «me gusta»')
       return null
@@ -284,7 +324,7 @@ export function useCloud(set: number, onError: (msg: string) => void) {
   }, [])
 
   const signOut = useCallback(async () => {
-    await supabase?.auth.signOut()
+    pb?.authStore.clear()
   }, [])
 
   return { enabled, ready, user, comps, loading, status, liked, toggleLike, update, add, remove, renameAuthor, signOut }

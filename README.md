@@ -14,7 +14,7 @@ Constructor de composiciones de **Teamfight Tactics** (Set 18 · Enchanted Wilds
   prioridad (clave/bueno/situacional) y notas.
 - **Estrategia**: early/mid/late, posicionamiento, condiciones, consejos y sustituciones de unidades.
 - **Guía**: vista de lectura para consultar en partida, imprimir o compartir.
-- **Cuentas y nube (opcional, con Supabase)**: cada usuario inicia sesión y sus comps se guardan solas en la base
+- **Cuentas y nube (con PocketBase)**: cada usuario inicia sesión y sus comps se guardan solas en la base
   de datos. Cada comp puede ser **privada** o **pública**; las públicas aparecen en **Comunidad** para todos,
   con **me gusta**, orden por *Populares* o *Recientes* y paginación.
 - **Sin cuenta**: todo funciona igual guardando en el navegador. Exporta/importa JSON o comparte
@@ -28,50 +28,46 @@ npm run dev        # http://localhost:5173
 npm run build      # genera dist/ (web estática, se puede subir a GitHub Pages, Netlify, etc.)
 ```
 
-## Base de datos y cuentas (Supabase)
+## Base de datos y cuentas (PocketBase)
 
-Sin configurar nada, la web funciona solo en local. Para activar cuentas y la comunidad:
+La web y la API se sirven desde un PocketBase en el VPS: **https://tft.aventrama.com**
+(contenedor `tft-atlas-pocketbase`, 256 MB, en `/opt/tft-atlas`). Sin `VITE_POCKETBASE_URL` la web funciona
+solo en el navegador. La compilación de producción la toma de `.env.production`.
 
-1. Crea un proyecto gratis en [supabase.com](https://supabase.com).
-2. **SQL Editor** → pega el contenido de [`supabase/schema.sql`](supabase/schema.sql) → **Run**.
-   Crea la tabla `comps` con seguridad por filas: cualquiera lee las públicas, solo el dueño edita o borra.
-3. **Authentication → URL Configuration**:
-   - *Site URL*: la dirección de Vercel (p. ej. `https://tft-atlas.vercel.app`)
-   - *Redirect URLs*: esa misma dirección y `http://localhost:5173`
-4. **Project Settings → API**: copia la *Project URL* y la *publishable key* (o *anon key*).
-5. En Vercel → **Settings → Environment Variables** añade:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_PUBLISHABLE_KEY`
-   - opcional `VITE_SUPABASE_OAUTH=discord,google` si activas esos proveedores en *Authentication → Providers*.
+- `pocketbase/pb_migrations`: esquema y reglas de seguridad (cualquiera lee las comps públicas; solo el dueño
+  crea, edita o borra las suyas; un «me gusta» por usuario y solo en comps públicas).
+- `pocketbase/pb_hooks/likes.pb.js`: mantiene el contador de «me gusta» sin tocar la fecha de edición.
+- Se entra con email y contraseña (mín. 8 caracteres) o con Discord.
 
-   Después haz **Redeploy** (las variables se leen al compilar).
-6. En local, copia `.env.example` a `.env.local` con los mismos valores.
+### Desplegar
 
-### Actualizar la base de datos
+```bash
+bash scripts/deploy.sh        # PocketBase + web
+bash scripts/deploy.sh web    # solo la web
+```
 
-Cuando cambie `supabase/schema.sql`, vuelve a pegarlo entero en el SQL Editor y pulsa **Run**.
-Es seguro ejecutarlo varias veces: no borra datos.
+Las migraciones se aplican al arrancar. Las claves de Discord viven solo en `/opt/tft-atlas/.env` del servidor
+y la cuenta del panel (`/_/`) en `/opt/tft-atlas/superuser.txt`.
 
 ### Iniciar sesión con Discord
 
-1. [discord.com/developers/applications](https://discord.com/developers/applications) → **New Application**.
-2. **OAuth2** → copia *Client ID* y *Client Secret* (Reset Secret) y añade como *Redirect*:
-   `https://<tu-proyecto>.supabase.co/auth/v1/callback`
-3. Supabase → **Authentication → Sign In / Providers → Discord**: actívalo y pega ID y Secret.
-4. Vercel → variable `VITE_SUPABASE_OAUTH=discord` → **Redeploy**.
+En [discord.com/developers/applications](https://discord.com/developers/applications) → tu aplicación →
+**OAuth2 → Redirects** debe estar `https://tft.aventrama.com/api/oauth2-redirect`.
+Las claves se cambian en el panel: **Collections → users → ⚙ → OAuth2 → Discord**.
 
 ### Moderación
 
-Como dueño del proyecto puedes ocultar o borrar cualquier comp desde Supabase → **Table Editor → comps**
-(cambia `is_public` a `false` o borra la fila).
+Desde el panel `https://tft.aventrama.com/_/` → **comps**: cambia `is_public` a `false` o borra la fila.
 
 ### Vista previa al compartir
 
-Las etiquetas Open Graph de `index.html` y la imagen `public/og.png` apuntan a `https://tft-atlas-phi.vercel.app`.
+Las etiquetas Open Graph de `index.html` y la imagen `public/og.png` apuntan a `https://tft.aventrama.com`.
 Si cambias de dominio, actualiza esas URLs.
 
-> El servidor de correo gratuito de Supabase envía pocos emails por hora. Para muchos registros, desactiva
-> *Confirm email* (Authentication → Providers → Email), usa Discord/Google o configura tu propio SMTP.
+### De dónde viene
+
+Hasta diciembre de 2026 usaba un Supabase autoalojado. `scripts/migrate-supabase.sh` copió sus datos
+(usuarios, comps y «me gusta») con `pocketbase/pb_import/`.
 
 ## Actualizar datos del juego
 

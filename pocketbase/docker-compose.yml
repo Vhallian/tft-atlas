@@ -1,0 +1,44 @@
+# TFT Atlas en el VPS: PocketBase sirve la API (/api), el panel (/_/) y la web (pb_public).
+# Traefik (coolify-proxy) enruta tft.aventrama.com y gestiona el certificado.
+# Todos los nombres llevan el prefijo tft-atlas / tftatlas para no chocar con otros
+# servicios del mismo servidor (lifeline, trivela, coolify).
+name: tft-atlas
+
+services:
+  pocketbase:
+    build: .
+    container_name: tft-atlas-pocketbase
+    restart: unless-stopped
+    mem_limit: 256m
+    # Claves de Discord (DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET). El archivo vive
+    # solo en el servidor (/opt/tft-atlas/.env, permisos 600); nunca está en git.
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./pb_data:/pb/pb_data
+      - ./pb_public:/pb/pb_public:ro
+      - ./pb_migrations:/pb/pb_migrations:ro
+      - ./pb_hooks:/pb/pb_hooks:ro
+      # Importación única desde Supabase (scripts/migrate-supabase.sh); no se aplica al arrancar.
+      - ./pb_import:/pb/pb_import:ro
+    networks:
+      - coolify
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.middlewares.tftatlas-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.tftatlas-gzip.compress=true
+      - traefik.http.routers.tftatlas-http.rule=Host(`tft.aventrama.com`)
+      - traefik.http.routers.tftatlas-http.entrypoints=http
+      - traefik.http.routers.tftatlas-http.middlewares=tftatlas-https
+      - traefik.http.routers.tftatlas.rule=Host(`tft.aventrama.com`)
+      - traefik.http.routers.tftatlas.entrypoints=https
+      - traefik.http.routers.tftatlas.tls=true
+      - traefik.http.routers.tftatlas.tls.certresolver=letsencrypt
+      - traefik.http.routers.tftatlas.middlewares=tftatlas-gzip
+      - traefik.http.services.tftatlas.loadbalancer.server.port=8080
+
+networks:
+  coolify:
+    external: true

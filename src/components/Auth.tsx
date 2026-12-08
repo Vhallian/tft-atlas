@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { ClientResponseError } from 'pocketbase'
+import { useEffect, useState } from 'react'
 import { displayName, type Cloud } from '../lib/cloud'
-import { oauthProviders, supabase } from '../lib/supabase'
+import { pb } from '../lib/pb'
 import { Modal, useToast } from './common'
 
 const PROVIDER_LABEL: Record<string, string> = {
@@ -10,6 +11,9 @@ const PROVIDER_LABEL: Record<string, string> = {
   twitch: 'Twitch',
   twitter: 'X / Twitter',
 }
+
+/** PocketBase pide al menos 8 caracteres */
+const MIN_PASSWORD = 8
 
 export function AuthButton({ cloud }: { cloud: Cloud }) {
   const [open, setOpen] = useState(false)
@@ -33,56 +37,64 @@ export function AuthButton({ cloud }: { cloud: Cloud }) {
 
 export function LoginModal({ onClose }: { onClose: () => void }) {
   const toast = useToast()
-  const [mode, setMode] = useState<'in' | 'up' | 'reset'>('in')
+  const [mode, setMode] = useState<'in' | 'up'>('in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
-  const redirectTo = location.origin + location.pathname
+  // Proveedores activados en el servidor (p. ej. Discord)
+  const [providers, setProviders] = useState<string[]>([])
+  useEffect(() => {
+    pb?.collection('users')
+      .listAuthMethods()
+      .then((m) => setProviders(m.oauth2.enabled ? m.oauth2.providers.map((p) => p.name) : []))
+      .catch(() => {})
+  }, [])
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (!supabase) return
+    if (!pb) return
     setBusy(true)
     setMsg(null)
     try {
-      if (mode === 'in') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password })
-        if (error) throw error
-        toast('Sesión iniciada')
-        onClose()
-      } else if (mode === 'up') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } })
-        if (error) throw error
-        if (data.session) {
-          toast('Cuenta creada')
-          onClose()
-        } else setMsg({ kind: 'ok', text: 'Te hemos enviado un correo para confirmar la cuenta. Ábrelo y vuelve aquí.' })
+      if (mode === 'up') {
+        await pb.collection('users').create({ email, password, passwordConfirm: password })
+        await pb.collection('users').authWithPassword(email, password)
+        toast('Cuenta creada')
       } else {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo })
-        if (error) throw error
-        setMsg({ kind: 'ok', text: 'Si el correo existe, recibirás un enlace para entrar y cambiar la contraseña.' })
+        await pb.collection('users').authWithPassword(email, password)
+        toast('Sesión iniciada')
       }
+      onClose()
     } catch (err) {
-      setMsg({ kind: 'err', text: translate((err as Error).message) })
+      setMsg({ kind: 'err', text: translate(err) })
     } finally {
       setBusy(false)
     }
   }
 
+  async function oauth(provider: string) {
+    if (!pb) return
+    setMsg(null)
+    try {
+      // abre una ventana del proveedor; hay que llamarlo directamente desde el clic
+      await pb.collection('users').authWithOAuth2({ provider })
+      toast('Sesión iniciada')
+      onClose()
+    } catch (err) {
+      if (!(err instanceof ClientResponseError && err.isAbort)) setMsg({ kind: 'err', text: translate(err) })
+    }
+  }
+
   return (
-    <Modal title={mode === 'up' ? 'Crear cuenta' : mode === 'reset' ? 'Recuperar contraseña' : 'Iniciar sesión'} onClose={onClose}>
+    <Modal title={mode === 'up' ? 'Crear cuenta' : 'Iniciar sesión'} onClose={onClose}>
       <div className="auth">
         <p className="small muted">Guarda tus composiciones en la nube y publícalas para la comunidad.</p>
-        {oauthProviders.length > 0 && mode !== 'reset' && (
+        {providers.length > 0 && (
           <>
             <div className="oauth">
-              {oauthProviders.map((p) => (
-                <button
-                  key={p}
-                  className={`btn block oauth-${p}`}
-                  onClick={() => supabase?.auth.signInWithOAuth({ provider: p, options: { redirectTo } })}
-                >
+              {providers.map((p) => (
+                <button key={p} className={`btn block oauth-${p}`} onClick={() => oauth(p)}>
                   Continuar con {PROVIDER_LABEL[p] ?? p}
                 </button>
               ))}
@@ -102,21 +114,19 @@ export function LoginModal({ onClose }: { onClose: () => void }) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-          {mode !== 'reset' && (
-            <input
-              className="input"
-              type="password"
-              required
-              minLength={6}
-              autoComplete={mode === 'up' ? 'new-password' : 'current-password'}
-              placeholder="Contraseña (mín. 6 caracteres)"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          )}
+          <input
+            className="input"
+            type="password"
+            required
+            minLength={MIN_PASSWORD}
+            autoComplete={mode === 'up' ? 'new-password' : 'current-password'}
+            placeholder={`Contraseña (mín. ${MIN_PASSWORD} caracteres)`}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
           {msg && <p className={`auth-msg ${msg.kind}`}>{msg.text}</p>}
           <button className="btn primary block" disabled={busy}>
-            {busy ? '…' : mode === 'in' ? 'Entrar' : mode === 'up' ? 'Crear cuenta' : 'Enviar enlace'}
+            {busy ? '…' : mode === 'in' ? 'Entrar' : 'Crear cuenta'}
           </button>
         </form>
         <div className="auth-links small">
@@ -130,11 +140,6 @@ export function LoginModal({ onClose }: { onClose: () => void }) {
               Crear una cuenta
             </button>
           )}
-          {mode === 'in' && (
-            <button className="link" onClick={() => (setMode('reset'), setMsg(null))}>
-              He olvidado mi contraseña
-            </button>
-          )}
         </div>
       </div>
     </Modal>
@@ -144,6 +149,7 @@ export function LoginModal({ onClose }: { onClose: () => void }) {
 function AccountModal({ cloud, onClose }: { cloud: Cloud; onClose: () => void }) {
   const toast = useToast()
   const [name, setName] = useState(displayName(cloud.user))
+  const [oldPassword, setOldPassword] = useState('')
   const [password, setPassword] = useState('')
   const pub = cloud.comps.filter((c) => c.cloud?.isPublic).length
   return (
@@ -166,24 +172,42 @@ function AccountModal({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
             Guardar
           </button>
         </div>
-        <label className="lbl">Nueva contraseña</label>
+        <label className="lbl">Cambiar contraseña</label>
+        <p className="small muted">Si entras con Discord no necesitas contraseña.</p>
+        <input
+          className="input"
+          type="password"
+          autoComplete="current-password"
+          placeholder="Contraseña actual"
+          value={oldPassword}
+          onChange={(e) => setOldPassword(e.target.value)}
+        />
         <div className="row">
           <input
             className="input grow"
             type="password"
-            minLength={6}
+            minLength={MIN_PASSWORD}
             autoComplete="new-password"
-            placeholder="Déjalo vacío para no cambiarla"
+            placeholder="Nueva contraseña"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
           <button
             className="btn"
-            disabled={password.length < 6}
+            disabled={!oldPassword || password.length < MIN_PASSWORD || !cloud.user}
             onClick={async () => {
-              const { error } = await supabase!.auth.updateUser({ password })
-              toast(error ? translate(error.message) : 'Contraseña cambiada')
-              if (!error) setPassword('')
+              if (!pb || !cloud.user) return
+              const email = String(cloud.user.email ?? '')
+              try {
+                await pb.collection('users').update(cloud.user.id, { oldPassword, password, passwordConfirm: password })
+                // cambiar la contraseña invalida la sesión: se vuelve a entrar con la nueva
+                await pb.collection('users').authWithPassword(email, password)
+                toast('Contraseña cambiada')
+                setOldPassword('')
+                setPassword('')
+              } catch (err) {
+                toast(translate(err))
+              }
             }}
           >
             Cambiar
@@ -204,11 +228,16 @@ function AccountModal({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
   )
 }
 
-function translate(m: string) {
-  if (/invalid login credentials/i.test(m)) return 'Email o contraseña incorrectos.'
-  if (/email not confirmed/i.test(m)) return 'Confirma tu email antes de entrar (revisa tu correo).'
-  if (/already registered/i.test(m)) return 'Ese email ya tiene cuenta. Inicia sesión.'
-  if (/rate limit/i.test(m)) return 'Demasiados intentos. Espera unos minutos.'
-  if (/password should be/i.test(m)) return 'La contraseña es demasiado corta.'
-  return m
+function translate(err: unknown): string {
+  if (err instanceof ClientResponseError) {
+    if (err.status === 0) return 'No hay conexión con el servidor.'
+    if (err.status === 429) return 'Demasiados intentos. Espera unos minutos.'
+    const d = (err.response?.data ?? {}) as Record<string, { code?: string } | undefined>
+    if (d.email?.code === 'validation_not_unique') return 'Ese email ya tiene cuenta. Inicia sesión.'
+    if (d.email) return 'Ese email no es válido.'
+    if (d.oldPassword) return 'La contraseña actual no es correcta.'
+    if (d.password) return `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`
+    if (err.status === 400 && /authenticate/i.test(err.message)) return 'Email o contraseña incorrectos.'
+  }
+  return err instanceof Error ? err.message : String(err)
 }
