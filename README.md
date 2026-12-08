@@ -76,10 +76,23 @@ Tras un parche o un set nuevo:
 
 ```bash
 npm run data                 # set más reciente
-npm run data -- --set=18     # un set concreto
+npm run data -- --set=19     # un set concreto
 npm run data -- --lang=en_us # otro idioma
 ```
 
 Las probabilidades de tienda, tamaños de bolsa y ritmo de niveles están en `src/lib/constants.ts`.
+
+### Set 19 (Prismatic Tour)
+
+A 8 de diciembre de 2026, CommunityDragon aún no incluye el Set 19 (ni en live ni en PBE), así que la web sigue en
+el Set 18. El script ya está listo: acepta campeones de coste 7 y pone el nombre del set. Cuando CommunityDragon lo
+publique:
+
+1. `npm run data` y comprueba que el resumen dice `Set 19` y que salen campeones de coste 7.
+2. Revisa en `src/lib/constants.ts` las probabilidades de tienda y los tamaños de bolsa con los valores del Set 19.
+3. Cambia la cabecera de este README y, si quieres, la comp de ejemplo de `src/lib/seed.ts` (usa campeones del Set 18).
+4. `bash scripts/deploy.sh web`.
+
+Las comps se guardan por set: las del Set 18 dejarán de verse en la biblioteca y en Comunidad, pero no se borran.
 
 TFT Atlas no está afiliado a Riot Games.

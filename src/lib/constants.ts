@@ -10,9 +10,10 @@ export const COST_COLOR: Record<number, string> = {
   3: '#207ac7',
   4: '#c440da',
   5: '#ffb93b',
+  7: '#ff5c7a',
 }
 
-/** Probabilidades de tienda por nivel (Set 18). Fuente: esportstales.com — revisa si cambian en un parche. */
+/** Probabilidades de tienda por nivel, costes 1–5 (valores del Set 18; revisar con el Set 19). Fuente: esportstales.com. */
 export const SHOP_ODDS: Record<number, [number, number, number, number, number]> = {
   1: [100, 0, 0, 0, 0],
   2: [100, 0, 0, 0, 0],

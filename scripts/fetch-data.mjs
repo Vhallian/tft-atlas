@@ -1,6 +1,6 @@
 // Descarga los datos de TFT desde CommunityDragon y genera public/data/set.json
 // Uso: npm run data            (set más reciente, español)
-//      npm run data -- --set=18 --lang=es_es --file=ruta/local.json
+//      npm run data -- --set=19 --lang=es_es --file=ruta/local.json
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -132,9 +132,10 @@ for (const t of traits) {
 }
 const traitNames = new Set(traits.map((t) => t.name))
 
-// Campeones
+// Campeones: costes 1–5 y los de coste 7 (Set 19). Fuera invocaciones con costes raros (p. ej. Tibbers, 11).
+const CHAMP_COSTS = new Set([1, 2, 3, 4, 5, 7])
 const champions = set.champions
-  .filter((c) => c.traits?.length && c.cost >= 1 && c.cost <= 5 && traitNamesOk(c))
+  .filter((c) => c.traits?.length && CHAMP_COSTS.has(c.cost) && traitNamesOk(c))
   .map((c) => {
     const vars = Object.fromEntries((c.ability?.variables ?? []).map((v) => [v.name, v.value?.slice(1, 4)]))
     return {
@@ -271,7 +272,7 @@ for (const api of set.augments) {
 }
 augments.sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name, 'es'))
 
-const SET_NAMES = { 13: 'En la Arcana', 14: 'Cyber City', 15: 'K.O. Coliseum', 17: 'Set 17', 18: 'Enchanted Wilds' }
+const SET_NAMES = { 13: 'En la Arcana', 14: 'Cyber City', 15: 'K.O. Coliseum', 17: 'Set 17', 18: 'Enchanted Wilds', 19: 'Prismatic Tour' }
 const meta = JSON.parse(await (await fetch(`${CDN}/content-metadata.json`).catch(() => null))?.text?.() ?? '{}')
 const out = {
   set: set.number,

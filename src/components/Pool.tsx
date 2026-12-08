@@ -33,6 +33,7 @@ export function Pool({ onAdd, onRemoveUnit, onArm, armed, used }: Props) {
         (!nq || normalize(c.name).includes(nq) || c.traits.some((t) => normalize(t).includes(nq))),
     )
   }, [game, q, cost, trait])
+  const costs = useMemo(() => [...new Set(game.champions.map((c) => c.cost))].sort((a, b) => a - b), [game])
 
   const items = useMemo(() => {
     const nq = normalize(q)
@@ -82,7 +83,7 @@ export function Pool({ onAdd, onRemoveUnit, onArm, armed, used }: Props) {
         {mode === 'champs' ? (
           <>
             <div className="cost-filter">
-              {[1, 2, 3, 4, 5].map((c) => (
+              {costs.map((c) => (
                 <button
                   key={c}
                   className={`cost-btn ${cost === c ? 'on' : ''}`}
