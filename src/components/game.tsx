@@ -91,6 +91,12 @@ const ROLES: Record<string, string> = {
   APSpecialist: 'Especialista (PH)',
   ADReaper: 'Asesino (DA)',
   APReaper: 'Asesino (PH)',
+  HybridTank: 'Tanque (mixto)',
+  HybridCaster: 'Lanzador (mixto)',
+  HybridCarry: 'Carry (mixto)',
+  HybridFighter: 'Luchador (mixto)',
+  HybridSpecialist: 'Especialista (mixto)',
+  HybridReaper: 'Asesino (mixto)',
 }
 const roleLabel = (r: string) => ROLES[r] ?? r
 

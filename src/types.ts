@@ -61,6 +61,8 @@ export interface GameData {
   lang: string
   version: string | null
   generatedAt: string
+  /** Origen de los datos (p. ej. "metatft"); ausente = CommunityDragon */
+  source?: string
   traits: Trait[]
   champions: Champion[]
   items: Item[]

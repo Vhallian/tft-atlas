@@ -1,6 +1,6 @@
 # TFT Atlas
 
-Constructor de composiciones de **Teamfight Tactics** (Set 18 · Enchanted Wilds) con datos reales del juego.
+Constructor de composiciones de **Teamfight Tactics** (Set 19 · Prismatic Tour) con datos reales del juego.
 
 ## Qué incluye
 
@@ -71,28 +71,25 @@ Hasta diciembre de 2026 usaba un Supabase autoalojado. `scripts/migrate-supabase
 
 ## Actualizar datos del juego
 
-Los datos salen de [CommunityDragon](https://communitydragon.org) (español) y se guardan en `public/data/set.json`.
-Tras un parche o un set nuevo:
+Los datos se guardan en `public/data/set.json` (español). Hay dos scripts:
 
 ```bash
-npm run data                 # set más reciente
-npm run data -- --set=19     # un set concreto
-npm run data -- --lang=en_us # otro idioma
+npm run data:metatft         # Set 19 actual: MetaTFT + imágenes de Riot Data Dragon
+npm run data                 # CommunityDragon (set más reciente)
+npm run data -- --set=19     # CommunityDragon, un set concreto
 ```
 
-Las probabilidades de tienda, tamaños de bolsa y ritmo de niveles están en `src/lib/constants.ts`.
+- **`data:metatft`** (`scripts/fetch-data-metatft.mjs`): lee `data.metatft.com/lookups/TFTSet19_latest_es_es.json`
+  (rasgos, umbrales, habilidades, recetas) y las imágenes de Data Dragon (`--dd=16.24.1` para cambiar de versión).
+  Es una fuente no oficial: tras cada parche, regenera y revisa que los conteos del resumen tengan sentido.
+- **`data`** (`scripts/fetch-data.mjs`): la fuente original. A 12 de diciembre de 2026 CommunityDragon aún no incluye
+  el Set 19; cuando lo haga, conviene volver a ella. Los identificadores de campeones, objetos y aumentos del Set 19
+  coinciden con los de Riot, así que las comps guardadas deberían seguir valiendo (compruébalo al cambiar).
 
-### Set 19 (Prismatic Tour)
+Las probabilidades de tienda, tamaños de bolsa y ritmo de niveles están en `src/lib/constants.ts` (las probabilidades
+son las del Set 18; los tamaños de bolsa coinciden con el Set 19). En el Set 19 los campeones de coste 7 salen en la
+franja de coste 5 de la tienda.
 
-A 8 de diciembre de 2026, CommunityDragon aún no incluye el Set 19 (ni en live ni en PBE), así que la web sigue en
-el Set 18. El script ya está listo: acepta campeones de coste 7 y pone el nombre del set. Cuando CommunityDragon lo
-publique:
-
-1. `npm run data` y comprueba que el resumen dice `Set 19` y que salen campeones de coste 7.
-2. Revisa en `src/lib/constants.ts` las probabilidades de tienda y los tamaños de bolsa con los valores del Set 19.
-3. Cambia la cabecera de este README y, si quieres, la comp de ejemplo de `src/lib/seed.ts` (usa campeones del Set 18).
-4. `bash scripts/deploy.sh web`.
-
-Las comps se guardan por set: las del Set 18 dejarán de verse en la biblioteca y en Comunidad, pero no se borran.
+Las comps se guardan por set: las del Set 18 no se ven con el Set 19 cargado, pero no se borran.
 
 TFT Atlas no está afiliado a Riot Games.

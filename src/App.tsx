@@ -52,6 +52,7 @@ export default function App() {
 
 function Main() {
   const game = useGame()
+  const dataSource = game.source === 'metatft' ? 'MetaTFT y Riot Data Dragon' : 'CommunityDragon'
   const toast = useToast()
   const [route, setRoute] = useState<Route>(parseHash)
   const local = useComps(game.set, () => seedComps(game))
@@ -325,14 +326,14 @@ function Main() {
           )}
         </nav>
         <div className="grow" />
-        <span className="set-badge" title={`Datos: CommunityDragon ${game.version ?? ''}`}>
+        <span className="set-badge" title={`Datos: ${dataSource} ${game.version ?? ''}`}>
           Set {game.set} · {game.setName}
         </span>
         <AuthButton cloud={cloud} />
       </header>
       <main className="main">{body}</main>
       <footer className="footer small muted">
-        Datos del juego: CommunityDragon ({game.version?.split('+')[0] ?? '—'}). TFT Atlas no está afiliado a Riot Games.
+        Datos del juego: {dataSource} ({game.version?.split('+')[0] ?? '—'}). TFT Atlas no está afiliado a Riot Games.
       </footer>
       {loginOpen && <LoginModal onClose={() => setLoginOpen(false)} />}
     </div>
