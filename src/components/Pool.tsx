@@ -5,7 +5,7 @@ import { normalize } from '../lib/util'
 import type { ItemCategory } from '../types'
 import { DND_TYPE, readDrag } from './Board'
 import { Img, Tip } from './common'
-import { ChampionCard, ItemIcon, TraitHex } from './game'
+import { ChampionCard, ItemIcon, LockBadge, LockIcon, TraitHex } from './game'
 
 interface Props {
   onAdd: (api: string) => void
@@ -23,16 +23,18 @@ export function Pool({ onAdd, onRemoveUnit, onArm, armed, used }: Props) {
   const [trait, setTrait] = useState<string | null>(null)
   const [itemCat, setItemCat] = useState<ItemCategory>('completed')
   const [dropOver, setDropOver] = useState(false)
+  const [onlyUnlock, setOnlyUnlock] = useState(false)
 
   const champs = useMemo(() => {
     const nq = normalize(q)
     return game.champions.filter(
       (c) =>
         (cost == null || c.cost === cost) &&
+        (!onlyUnlock || !!c.unlock) &&
         (!trait || c.traits.includes(trait)) &&
         (!nq || normalize(c.name).includes(nq) || c.traits.some((t) => normalize(t).includes(nq))),
     )
-  }, [game, q, cost, trait])
+  }, [game, q, cost, trait, onlyUnlock])
   const costs = useMemo(() => [...new Set(game.champions.map((c) => c.cost))].sort((a, b) => a - b), [game])
 
   const items = useMemo(() => {
@@ -93,6 +95,15 @@ export function Pool({ onAdd, onRemoveUnit, onArm, armed, used }: Props) {
                   {c}
                 </button>
               ))}
+              <button
+                className={`cost-btn lock-filter ${onlyUnlock ? 'on' : ''}`}
+                aria-pressed={onlyUnlock}
+                title="Solo campeones desbloqueables"
+                onClick={() => setOnlyUnlock(!onlyUnlock)}
+              >
+                <LockIcon size={14} />
+                <span className="sr-only">Desbloqueables</span>
+              </button>
             </div>
             <select className="input select" value={trait ?? ''} onChange={(e) => setTrait(e.target.value || null)}>
               <option value="">Todos los rasgos</option>
@@ -133,7 +144,7 @@ export function Pool({ onAdd, onRemoveUnit, onArm, armed, used }: Props) {
             {champs.map((c) => (
               <Tip key={c.api} content={() => <ChampionCard champ={c} />}>
                 <button
-                  className={`pool-champ ${armed === c.api ? 'is-armed' : ''} ${used.has(c.api) ? 'is-used' : ''}`}
+                  className={`pool-champ ${armed === c.api ? 'is-armed' : ''} ${used.has(c.api) ? 'is-used' : ''} ${c.unlock ? 'is-locked' : ''}`}
                   style={{ '--c': COST_COLOR[c.cost] } as React.CSSProperties}
                   draggable
                   onDragStart={(e) => {
@@ -147,6 +158,7 @@ export function Pool({ onAdd, onRemoveUnit, onArm, armed, used }: Props) {
                   }}
                 >
                   <Img src={c.icon} alt={c.name} />
+                  {c.unlock && <LockBadge />}
                   <span className="pool-cost">{c.cost}</span>
                   <span className="pool-name">{c.name}</span>
                 </button>

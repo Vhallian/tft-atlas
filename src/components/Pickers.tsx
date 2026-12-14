@@ -4,7 +4,7 @@ import { AUGMENT_TIER, COST_COLOR, ITEM_CATEGORY_LABEL } from '../lib/constants'
 import { normalize } from '../lib/util'
 import type { ItemCategory } from '../types'
 import { Img, Modal, Rich, Tip } from './common'
-import { AugmentCard, ChampionCard, ItemCard } from './game'
+import { AugmentCard, ChampionCard, ItemCard, LockBadge } from './game'
 
 export function ItemPicker({
   onPick,
@@ -72,7 +72,14 @@ export function ChampPicker({ onPick, onClose, title = 'Elegir campeón' }: { on
         {list.map((c) => (
           <Tip key={c.api} content={() => <ChampionCard champ={c} />}>
             <button className="picker-cell" onClick={() => onPick(c.api)}>
-              <Img src={c.icon} alt={c.name} className="champ-sq" style={{ borderColor: COST_COLOR[c.cost] }} />
+              {c.unlock ? (
+                <span className="champ-sq-wrap">
+                  <Img src={c.icon} alt={c.name} className="champ-sq" style={{ borderColor: COST_COLOR[c.cost] }} />
+                  <LockBadge />
+                </span>
+              ) : (
+                <Img src={c.icon} alt={c.name} className="champ-sq" style={{ borderColor: COST_COLOR[c.cost] }} />
+              )}
               <span>{c.name}</span>
             </button>
           </Tip>

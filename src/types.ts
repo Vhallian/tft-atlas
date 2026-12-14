@@ -34,6 +34,8 @@ export interface Champion {
   splash: string | null
   stats: ChampionStats
   ability: { name: string; icon: string | null; desc: string }
+  /** Solo en campeones que hay que desbloquear durante la partida */
+  unlock?: { conditions: string[]; level?: number }
 }
 export type ItemCategory = 'component' | 'completed' | 'emblem' | 'artifact' | 'radiant' | 'support'
 export interface Item {

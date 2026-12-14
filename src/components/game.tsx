@@ -5,6 +5,32 @@ import type { ActiveTrait } from '../lib/traits'
 import type { Augment, Champion, Item } from '../types'
 import { Img, Rich, Tip } from './common'
 
+// ---------------- Candado (campeones desbloqueables) ----------------
+export function LockIcon({ size = 10 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+      style={{ display: 'block', flexShrink: 0 }}
+    >
+      <path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V11a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 0 1 6 0v3H9z" />
+    </svg>
+  )
+}
+
+export function LockBadge() {
+  return (
+    <span className="lock-badge">
+      <LockIcon size={12} />
+      <span className="sr-only">Desbloqueable</span>
+    </span>
+  )
+}
+
 // ---------------- Tooltips ----------------
 export function ChampionCard({ champ, stars = 1, items = [] }: { champ: Champion; stars?: number; items?: string[] }) {
   const game = useGame()
@@ -34,6 +60,26 @@ export function ChampionCard({ champ, stars = 1, items = [] }: { champ: Champion
           </div>
         </div>
       </div>
+      {champ.unlock && (
+        <div className="tt-unlock">
+          <div className="tt-unlock-head">
+            <LockIcon size={12} />
+            Desbloqueable
+          </div>
+          {champ.unlock.conditions.length === 1 ? (
+            <p>{champ.unlock.conditions[0]}</p>
+          ) : (
+            <ul>
+              {champ.unlock.conditions.map((t, i) => (
+                <li key={i}>{t}</li>
+              ))}
+            </ul>
+          )}
+          {champ.unlock.level != null && (
+            <p className="tt-unlock-level">Requiere nivel {champ.unlock.level} o más.</p>
+          )}
+        </div>
+      )}
       <div className="stat-grid">
         <Stat k="Vida" v={Math.round(s.hp * m)} />
         <Stat k="Maná" v={`${s.initialMana}/${s.mana}`} />
@@ -255,6 +301,7 @@ export function ChampIcon({
         {stars && stars > 1 && <span className={`champ-ico-stars s${stars}`}>{'★'.repeat(stars)}</span>}
         <span className="champ-ico-frame" style={{ borderColor: COST_COLOR[c.cost], width: size, height: size }}>
           <Img src={c.icon} alt={c.name} />
+          {c.unlock && <LockBadge />}
           {carry && <span className="carry-badge">♛</span>}
         </span>
         {items && items.length > 0 && (

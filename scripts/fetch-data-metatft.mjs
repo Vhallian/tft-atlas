@@ -350,6 +350,16 @@ function uniqueTraitName(u) {
   const solo = u.traits.find((tn) => units.filter((o) => o.traits.includes(tn)).length === 1)
   return solo ?? u.traits[0]
 }
+// Desbloqueo: texto plano (sin etiquetas) de cada condición y, si lo hay, el nivel mínimo del jugador
+const plain = (s) => String(s ?? '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
+function unlockOf(u) {
+  if (!u.unlock) return null
+  let conditions = (u.unlock.conditions ?? []).map((c) => plain(c.text)).filter(Boolean)
+  if (!conditions.length) conditions = plain(u.unlock.manual_conditions).split(' / ').filter(Boolean)
+  if (!conditions.length) return null
+  return { conditions, ...(u.unlock.levelRequired > 0 && { level: u.unlock.levelRequired }) }
+}
+
 const champions = units
   .map((u) => {
     const s = u.stats ?? {}
@@ -369,6 +379,7 @@ const champions = units
         mana: s.mana, initialMana: s.initialMana, range: s.range, crit: round(s.critChance), critMult: round(s.critMultiplier),
       },
       ability: { name: u.ability?.name ?? '', icon: null, desc: describe(u.ability?.desc ?? '', u, { isUnit: true, vars: u.ability?.variables }) },
+      ...(unlockOf(u) && { unlock: unlockOf(u) }),
     }
   })
   .sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name, 'es'))
