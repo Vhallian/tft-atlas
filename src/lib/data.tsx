@@ -15,7 +15,9 @@ export function GameDataProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/set.json`)
+    // no-cache: el servidor no manda Cache-Control, y sin esto el navegador reutiliza
+    // datos viejos tras un despliegue. Así revalida siempre (304 si no ha cambiado).
+    fetch(`${import.meta.env.BASE_URL}data/set.json`, { cache: 'no-cache' })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return r.json()
